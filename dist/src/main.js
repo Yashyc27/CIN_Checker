@@ -11,16 +11,20 @@ import {
 
 const PAGE_SIZE = 50;
 const DEBOUNCE_MS = 150;
+const LONG_BATCH_THRESHOLD = 200;
 
 const textarea = document.getElementById("identifier-input")                       ;
 const inputMeta = document.getElementById("input-meta")                   ;
 
+const btnCheck = document.getElementById("btn-check")                     ;
 const btnSample = document.getElementById("btn-sample")                     ;
 const btnClear = document.getElementById("btn-clear")                     ;
 const btnCopyValid = document.getElementById("btn-copy-valid")                     ;
 const btnExportCsv = document.getElementById("btn-export-csv")                     ;
 const btnExportJson = document.getElementById("btn-export-json")                     ;
 
+const kpiStrip = document.getElementById("kpi-strip")               ;
+const kpiCards = Array.from(kpiStrip.querySelectorAll                (".kpi-card"));
 const kpiTotal = document.getElementById("kpi-total")                   ;
 const kpiValid = document.getElementById("kpi-valid")                   ;
 const kpiInvalid = document.getElementById("kpi-invalid")                   ;
@@ -28,12 +32,15 @@ const kpiCompanies = document.getElementById("kpi-companies")                   
 const kpiLlps = document.getElementById("kpi-llps")                   ;
 
 const batchNotice = document.getElementById("batch-notice")                  ;
+const longBatchBanner = document.getElementById("long-batch-banner")                  ;
 const resultsBody = document.getElementById("results-body")                  ;
 const paginationTop = document.getElementById("pagination-top")                  ;
 const paginationBar = document.getElementById("pagination-bar")                  ;
 const pageIndicator = document.getElementById("page-indicator")                   ;
+const btnFirstPage = document.getElementById("btn-first-page")                     ;
 const btnPrevPage = document.getElementById("btn-prev-page")                     ;
 const btnNextPage = document.getElementById("btn-next-page")                     ;
+const btnLastPage = document.getElementById("btn-last-page")                     ;
 
 const filterPills = Array.from(
   document.querySelectorAll                   (".pill[data-filter]"),
@@ -56,6 +63,148 @@ function el                                       (
   return node;
 }
 
+function initScrollReveals()       {
+  const nodes = Array.from(document.querySelectorAll             (".reveal"));
+  if (!("IntersectionObserver" in window)) {
+    nodes.forEach((n) => n.classList.add("is-visible"));
+    return;
+  }
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          observer.unobserve(entry.target);
+        }
+      }
+    },
+    { threshold: 0.05 },
+  );
+  for (const node of nodes) {
+    observer.observe(node);
+  }
+}
+
+function getBadPositions(item                  )              {
+  const bad = new Set        ();
+  if (item.valid || !item.normalized) return bad;
+
+  for (const err of item.errors) {
+    switch (err.code) {
+      case "LISTING_STATUS":
+        bad.add(0);
+        break;
+      case "NIC_CODE":
+        for (let i = 1; i < 6; i++) bad.add(i);
+        break;
+      case "STATE_FORMAT":
+      case "STATE_CODE":
+        bad.add(6);
+        bad.add(7);
+        break;
+      case "YEAR_FORMAT":
+      case "YEAR_RANGE":
+        for (let i = 8; i < 12; i++) bad.add(i);
+        break;
+      case "COMPANY_TYPE_FORMAT":
+      case "COMPANY_TYPE":
+        for (let i = 12; i < 15; i++) bad.add(i);
+        break;
+      case "REG_NUMBER":
+        for (let i = 15; i < 21; i++) bad.add(i);
+        break;
+      case "INVALID_LISTING_TYPE_COMBO":
+        bad.add(0);
+        bad.add(12);
+        bad.add(13);
+        bad.add(14);
+        break;
+      case "LLPIN_PREFIX":
+        bad.add(0);
+        bad.add(1);
+        bad.add(2);
+        break;
+      case "LLPIN_NUMBER":
+        for (let i = 4; i < 8; i++) bad.add(i);
+        break;
+      case "INVALID_CHARSET":
+        for (let i = 0; i < item.normalized.length; i++) {
+          if (!/[A-Z0-9-]/.test(item.normalized[i])) bad.add(i);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  return bad;
+}
+
+function buildHighlightedCode(item                  )                  {
+  const codeSpan = el("span", "row-code");
+  const text = item.normalized || "(empty)";
+  const badPositions = getBadPositions(item);
+
+  if (badPositions.size === 0) {
+    codeSpan.textContent = text;
+    return codeSpan;
+  }
+
+  let buffer = "";
+  let inBad = badPositions.has(0);
+
+  const flush = (chunk        , isBad         ) => {
+    if (!chunk) return;
+    if (isBad) {
+      codeSpan.append(el("mark", "seg-bad", chunk));
+    } else {
+      codeSpan.append(document.createTextNode(chunk));
+    }
+  };
+
+  for (let i = 0; i < text.length; i++) {
+    const charBad = badPositions.has(i);
+    if (charBad !== inBad) {
+      flush(buffer, inBad);
+      buffer = "";
+      inBad = charBad;
+    }
+    buffer += text[i];
+  }
+  flush(buffer, inBad);
+  return codeSpan;
+}
+
+function buildPlainSummary(item                  )         {
+  if (!item.valid) {
+    return "This number failed structural checks. Review the highlighted characters and issues below before using it in filings or contracts.";
+  }
+  if (item.entityKind === "company" && item.decoded) {
+    return `Valid ${item.decoded.listingStatus} ${item.decoded.entityType} registered in ${item.decoded.stateName} in ${item.decoded.year} (RoC filing #${item.decoded.registrationNumber}, NIC code ${item.decoded.industryCode}).`;
+  }
+  if (item.entityKind === "llp" && item.decoded) {
+    return `Valid Limited Liability Partnership (LLP) in MCA series ${item.normalized.slice(0, 3)}, filing #${item.normalized.slice(4)}. Unlike CINs, LLPINs do not encode state, year, or industry.`;
+  }
+  return "Valid identifier.";
+}
+
+function getFixHint(item                  )                {
+  if (item.valid || item.errors.length === 0) return null;
+  const codes = new Set(item.errors.map((e) => e.code));
+  if (codes.has("INVALID_CHARSET")) {
+    return "Fix hint: Remove spaces or special symbols (e.g., copy-paste artifacts). Only A–Z, 0–9, and '-' (for LLPIN) are valid.";
+  }
+  if (codes.has("INVALID_LENGTH")) {
+    return "Fix hint: A CIN must be exactly 21 characters with no spaces or hyphens; an LLPIN must be 8 characters formatted as AAA-1234.";
+  }
+  if (codes.has("LLPIN_FORMAT") || codes.has("LLPIN_PREFIX") || codes.has("LLPIN_NUMBER")) {
+    return "Fix hint: Format LLPINs as 3 letters, a hyphen, and 4 digits (example: AAA-1234).";
+  }
+  if (codes.has("INVALID_LISTING_TYPE_COMBO")) {
+    return "Fix hint: One Person Companies (OPC) cannot be listed; check if the first letter should be 'U' (Unlisted).";
+  }
+  return "Fix hint: Verify the highlighted segment against the original MCA Certificate of Incorporation or Master Data.";
+}
+
 function getFilteredResults(batch                  , filter            )                     {
   switch (filter) {
     case "valid":
@@ -71,23 +220,32 @@ function getFilteredResults(batch                  , filter            )        
   }
 }
 
-function updateSummaryUi(batch                  )       {
+function pulseKpis()       {
+  for (const card of kpiCards) {
+    card.classList.remove("is-updated");
+    void card.offsetWidth;
+    card.classList.add("is-updated");
+  }
+}
+
+function updateSummaryUi(batch                  , animate = false)       {
   const { summary, results } = batch;
   const companyCount = results.filter((r) => r.entityKind === "company").length;
   const llpCount = results.filter((r) => r.entityKind === "llp").length;
 
-  kpiTotal.textContent = String(summary.uniqueCount);
-  kpiValid.textContent = String(summary.validCount);
-  kpiInvalid.textContent = String(summary.invalidCount);
-  kpiCompanies.textContent = String(companyCount);
-  kpiLlps.textContent = String(llpCount);
+  kpiTotal.textContent = summary.uniqueCount.toLocaleString();
+  kpiValid.textContent = summary.validCount.toLocaleString();
+  kpiInvalid.textContent = summary.invalidCount.toLocaleString();
+  kpiCompanies.textContent = companyCount.toLocaleString();
+  kpiLlps.textContent = llpCount.toLocaleString();
+  if (animate && summary.uniqueCount > 0) pulseKpis();
 
   const rawLines = textarea.value.length === 0 ? 0 : summary.totalLines;
   inputMeta.textContent = `${rawLines.toLocaleString()} ${rawLines === 1 ? "line" : "lines"}`;
 
-  const hasText = textarea.value.trim().length > 0;
+  const hasText = textarea.value.length > 0;
   const hasResults = summary.uniqueCount > 0;
-  btnClear.disabled = !hasText && textarea.value.length === 0;
+  btnClear.disabled = !hasText;
   btnCopyValid.disabled = summary.validCount === 0;
   btnExportCsv.disabled = !hasResults;
   btnExportJson.disabled = !hasResults;
@@ -102,23 +260,26 @@ function updateSummaryUi(batch                  )       {
   for (const pill of filterPills) {
     const key = pill.dataset.filter              ;
     const countSpan = pill.querySelector                 (".pill-count");
-    if (countSpan) countSpan.textContent = String(counts[key]);
+    if (countSpan) countSpan.textContent = counts[key].toLocaleString();
   }
 
   const noticeParts           = [];
   if (summary.blankLinesSkipped > 0 && summary.uniqueCount > 0) {
     noticeParts.push(
-      `Skipped ${summary.blankLinesSkipped} blank ${summary.blankLinesSkipped === 1 ? "line" : "lines"}`,
+      `Skipped ${summary.blankLinesSkipped.toLocaleString()} blank ${summary.blankLinesSkipped === 1 ? "line" : "lines"}`,
     );
   }
   if (summary.duplicateCount > 0) {
     const dupPreview = summary.duplicates
       .slice(0, 3)
-      .map((d) => `${d.normalized} (line${d.duplicateLines.length > 1 ? "s" : ""} ${d.duplicateLines.join(", ")})`)
+      .map(
+        (d) =>
+          `${d.normalized} (line${d.duplicateLines.length > 1 ? "s" : ""} ${d.duplicateLines.join(", ")})`,
+      )
       .join("; ");
     const more = summary.duplicates.length > 3 ? ` +${summary.duplicates.length - 3} more` : "";
     noticeParts.push(
-      `Deduplicated ${summary.duplicateCount} ${summary.duplicateCount === 1 ? "entry" : "entries"}: ${dupPreview}${more}`,
+      `Deduplicated ${summary.duplicateCount.toLocaleString()} ${summary.duplicateCount === 1 ? "entry" : "entries"}: ${dupPreview}${more}`,
     );
   }
 
@@ -129,30 +290,45 @@ function updateSummaryUi(batch                  )       {
     batchNotice.hidden = true;
     batchNotice.textContent = "";
   }
+
+  if (summary.uniqueCount >= LONG_BATCH_THRESHOLD) {
+    longBatchBanner.textContent = `Long-batch view: ${summary.uniqueCount.toLocaleString()} unique identifiers parsed. Rendering ${PAGE_SIZE} rows per page for smooth performance.`;
+    longBatchBanner.hidden = false;
+  } else {
+    longBatchBanner.hidden = true;
+    longBatchBanner.textContent = "";
+  }
 }
 
 function buildDetailNode(item                  )                 {
   const detail = el("div", "row-detail");
+  detail.append(
+    el(
+      "p",
+      item.valid ? "what-this-means" : "what-this-means is-invalid",
+      buildPlainSummary(item),
+    ),
+  );
 
   if (item.decoded) {
     const grid = el("div", "detail-grid");
     const fields                          =
       item.entityKind === "company"
         ? [
-            ["Listing Status", item.decoded.listingStatus ?? "—"],
-            ["NIC / Industry", item.decoded.industryCode ?? "—"],
+            ["Stock Exchange Status", item.decoded.listingStatus ?? "—"],
+            ["Industry Code (NIC)", item.decoded.industryCode ?? "—"],
             [
-              "State / UT",
+              "Registered State (RoC)",
               item.decoded.stateCode
                 ? `${item.decoded.stateCode} — ${item.decoded.stateName ?? ""}`
                 : "—",
             ],
-            ["Year", item.decoded.year !== null ? String(item.decoded.year) : "—"],
-            ["Entity Type", item.decoded.entityType ?? "—"],
-            ["Registration No.", item.decoded.registrationNumber ?? "—"],
+            ["Incorporation Year", item.decoded.year !== null ? String(item.decoded.year) : "—"],
+            ["Company Structure", item.decoded.entityType ?? "—"],
+            ["RoC Filing Number", item.decoded.registrationNumber ?? "—"],
           ]
         : [
-            ["Entity Type", item.decoded.entityType ?? "—"],
+            ["Entity Structure", item.decoded.entityType ?? "—"],
             ["Series Prefix", item.normalized.slice(0, 3)],
             ["LLPIN", item.decoded.registrationNumber ?? "—"],
           ];
@@ -171,6 +347,11 @@ function buildDetailNode(item                  )                 {
       errList.append(el("li", undefined, err.message));
     }
     detail.append(errList);
+  }
+
+  const hint = getFixHint(item);
+  if (hint) {
+    detail.append(el("p", "fix-hint", hint));
   }
 
   if (item.warnings.length > 0) {
@@ -202,7 +383,7 @@ function buildRowNode(item                  )                 {
 
   const mainCol = el("div", "row-main");
   const idLine = el("div", "row-id-line");
-  idLine.append(el("span", "row-code", item.normalized || "(empty)"));
+  idLine.append(buildHighlightedCode(item));
 
   let previewText = "";
   let previewError = false;
@@ -238,25 +419,61 @@ function buildRowNode(item                  )                 {
   rightCol.append(el("span", "chevron", "▾"));
   summaryBtn.append(lineCol, mainCol, rightCol);
 
-  let detailNode                        = isExpanded ? buildDetailNode(item) : null;
+  const detailWrap = el("div", isExpanded ? "row-detail-wrap is-open" : "row-detail-wrap");
+  const detailInner = el("div", "row-detail-inner");
+  if (isExpanded) {
+    detailInner.append(buildDetailNode(item));
+  }
+  detailWrap.append(detailInner);
 
   summaryBtn.addEventListener("click", () => {
     const nextExpanded = !expandedLines.has(item.lineNumber);
     if (nextExpanded) {
       expandedLines.add(item.lineNumber);
-      detailNode = buildDetailNode(item);
-      row.append(detailNode);
+      if (detailInner.childElementCount === 0) {
+        detailInner.append(buildDetailNode(item));
+      }
+      detailWrap.classList.add("is-open");
     } else {
       expandedLines.delete(item.lineNumber);
-      detailNode?.remove();
-      detailNode = null;
+      detailWrap.classList.remove("is-open");
     }
     summaryBtn.setAttribute("aria-expanded", String(nextExpanded));
   });
 
-  row.append(summaryBtn);
-  if (detailNode) row.append(detailNode);
+  row.append(summaryBtn, detailWrap);
   return row;
+}
+
+function renderEmptyState()       {
+  const empty = el("div", "empty-state");
+  const hasOnlyBlanks = textarea.value.length > 0;
+  empty.append(
+    el(
+      "p",
+      "empty-title",
+      hasOnlyBlanks ? "Only blank lines detected" : "Ready to check CINs and LLPINs",
+    ),
+    el(
+      "p",
+      "empty-desc",
+      hasOnlyBlanks
+        ? "Add at least one 21-character CIN or 8-character LLPIN to validate."
+        : "Paste company CINs or LLPINs above, or click Load sample batch to see valid decoding, duplicate detection, and field-level error highlights.",
+    ),
+  );
+
+  if (!hasOnlyBlanks) {
+    const examples = el("div", "empty-examples");
+    examples.append(
+      el("span", "example-chip", "L17110MH1973PLC019786"),
+      el("span", "example-chip", "U72900KA2018PTC112233"),
+      el("span", "example-chip", "AAA-1234"),
+    );
+    empty.append(examples);
+  }
+
+  resultsBody.append(empty);
 }
 
 function renderResults()       {
@@ -268,23 +485,7 @@ function renderResults()       {
   resultsBody.replaceChildren();
 
   if (currentBatch.summary.uniqueCount === 0) {
-    const empty = el("div", "empty-state");
-    const hasOnlyBlanks = textarea.value.length > 0;
-    empty.append(
-      el(
-        "p",
-        "empty-title",
-        hasOnlyBlanks ? "Only blank lines detected" : "No identifiers pasted yet",
-      ),
-      el(
-        "p",
-        "empty-desc",
-        hasOnlyBlanks
-          ? "Add at least one 21-character CIN or 8-character LLPIN to validate."
-          : "Paste CINs or LLPINs above, or click Load sample batch to inspect field-level decoding and error checks.",
-      ),
-    );
-    resultsBody.append(empty);
+    renderEmptyState();
     paginationTop.hidden = true;
     paginationBar.hidden = true;
     return;
@@ -312,29 +513,31 @@ function renderResults()       {
 
   const endIdx = startIdx + pageItems.length;
   if (totalPages > 1) {
-    paginationTop.textContent = `Showing ${startIdx + 1}–${endIdx} of ${totalFiltered}`;
+    paginationTop.textContent = `Showing ${startIdx + 1}–${endIdx} of ${totalFiltered.toLocaleString()}`;
     paginationTop.hidden = false;
     paginationBar.hidden = false;
     pageIndicator.textContent = `Page ${currentPage} of ${totalPages}`;
+    btnFirstPage.disabled = currentPage <= 1;
     btnPrevPage.disabled = currentPage <= 1;
     btnNextPage.disabled = currentPage >= totalPages;
+    btnLastPage.disabled = currentPage >= totalPages;
   } else {
     paginationTop.hidden = true;
     paginationBar.hidden = true;
   }
 }
 
-function runParse()       {
+function runParse(animate = true)       {
   currentBatch = parseIdentifiers(textarea.value);
   currentPage = 1;
   expandedLines.clear();
-  updateSummaryUi(currentBatch);
+  updateSummaryUi(currentBatch, animate);
   renderResults();
 }
 
 function scheduleParse()       {
   window.clearTimeout(debounceTimer);
-  debounceTimer = window.setTimeout(runParse, DEBOUNCE_MS);
+  debounceTimer = window.setTimeout(() => runParse(true), DEBOUNCE_MS);
 }
 
 function downloadFile(filename        , content        , mimeType        )       {
@@ -349,9 +552,17 @@ function downloadFile(filename        , content        , mimeType        )      
 
 textarea.addEventListener("input", scheduleParse);
 
+btnCheck.addEventListener("click", () => {
+  window.clearTimeout(debounceTimer);
+  runParse(true);
+  if (window.innerWidth < 640) {
+    kpiStrip.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+});
+
 btnSample.addEventListener("click", () => {
   textarea.value = SAMPLE_FIXTURE_TEXT;
-  runParse();
+  runParse(true);
 });
 
 btnClear.addEventListener("click", () => {
@@ -362,7 +573,7 @@ btnClear.addEventListener("click", () => {
     pill.classList.toggle("active", active);
     pill.setAttribute("aria-pressed", String(active));
   }
-  runParse();
+  runParse(false);
   textarea.focus();
 });
 
@@ -386,11 +597,19 @@ btnCopyValid.addEventListener("click", async () => {
 });
 
 btnExportCsv.addEventListener("click", () => {
-  downloadFile("filesure-cin-llpin-results.csv", exportResultsAsCsv(currentBatch), "text/csv;charset=utf-8");
+  downloadFile(
+    "filesure-cin-llpin-results.csv",
+    exportResultsAsCsv(currentBatch),
+    "text/csv;charset=utf-8",
+  );
 });
 
 btnExportJson.addEventListener("click", () => {
-  downloadFile("filesure-cin-llpin-results.json", exportResultsAsJson(currentBatch), "application/json;charset=utf-8");
+  downloadFile(
+    "filesure-cin-llpin-results.json",
+    exportResultsAsJson(currentBatch),
+    "application/json;charset=utf-8",
+  );
 });
 
 for (const pill of filterPills) {
@@ -408,6 +627,13 @@ for (const pill of filterPills) {
   });
 }
 
+btnFirstPage.addEventListener("click", () => {
+  if (currentPage > 1) {
+    currentPage = 1;
+    renderResults();
+  }
+});
+
 btnPrevPage.addEventListener("click", () => {
   if (currentPage > 1) {
     currentPage--;
@@ -423,5 +649,14 @@ btnNextPage.addEventListener("click", () => {
   }
 });
 
-updateSummaryUi(currentBatch);
+btnLastPage.addEventListener("click", () => {
+  const totalPages = Math.ceil(getFilteredResults(currentBatch, activeFilter).length / PAGE_SIZE);
+  if (currentPage < totalPages) {
+    currentPage = totalPages;
+    renderResults();
+  }
+});
+
+initScrollReveals();
+updateSummaryUi(currentBatch, false);
 renderResults();

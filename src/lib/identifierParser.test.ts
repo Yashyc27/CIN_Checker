@@ -296,15 +296,15 @@ describe("parseIdentifiers - batch normalization, blanks, duplicates, scale", ()
     );
   });
 
-  it("parses 1,500 lines cleanly", () => {
-    const lines = Array.from({ length: 1500 }, (_, i) => {
+  it("parses 2,500 lines cleanly", () => {
+    const lines = Array.from({ length: 2500 }, (_, i) => {
       const reg = String(i + 1).padStart(6, "0");
       return `U72900MH2020PTC${reg}`;
     }).join("\n");
 
     const batch = parseIdentifiers(lines, { currentYear: FIXED_YEAR });
-    assert.equal(batch.summary.uniqueCount, 1500);
-    assert.equal(batch.summary.validCount, 1500);
+    assert.equal(batch.summary.uniqueCount, 2500);
+    assert.equal(batch.summary.validCount, 2500);
     assert.equal(batch.summary.invalidCount, 0);
   });
 
