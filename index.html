@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CIN &amp; LLPIN Checker — FileSure</title>
+    <meta
+      name="description"
+      content="Instant client-side structural validator and decoder for Indian 21-character CINs and 8-character LLPINs. Built for CAs, company secretaries, and legal teams."
+    />
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">FS</span>
+          <div class="brand-text">
+            <span class="brand-name">FileSure</span>
+            <span class="brand-tag">filesure.in · Compliance Tools</span>
+          </div>
+        </div>
+        <span class="badge-local">100% Client-Side</span>
+      </div>
+    </header>
+
+    <main class="container main-content">
+      <section class="hero">
+        <h1>CIN &amp; LLPIN Checker</h1>
+        <p class="subtitle">
+          Paste one or thousands of Corporate Identification Numbers or LLPINs below to validate
+          structure, decode RoC metadata, and flag field-level errors instantly.
+        </p>
+      </section>
+
+      <section class="card input-card" aria-labelledby="input-label">
+        <div class="input-header">
+          <label id="input-label" for="identifier-input" class="input-label">
+            Identifiers <span class="label-hint">(one per line)</span>
+          </label>
+          <span id="input-meta" class="input-meta tabular">0 lines</span>
+        </div>
+
+        <textarea
+          id="identifier-input"
+          class="identifier-textarea"
+          rows="7"
+          spellcheck="false"
+          autocomplete="off"
+          autocapitalize="characters"
+          placeholder="L17110MH1973PLC019786&#10;U72900KA2018PTC112233&#10;AAA-1234"
+        ></textarea>
+
+        <div class="action-bar">
+          <div class="action-group">
+            <button type="button" id="btn-sample" class="btn btn-primary">
+              Load sample batch
+            </button>
+            <button type="button" id="btn-clear" class="btn btn-ghost" disabled>
+              Clear
+            </button>
+          </div>
+          <div class="action-group">
+            <button type="button" id="btn-copy-valid" class="btn btn-secondary" disabled>
+              Copy valid
+            </button>
+            <button type="button" id="btn-export-csv" class="btn btn-secondary" disabled>
+              Export CSV
+            </button>
+            <button type="button" id="btn-export-json" class="btn btn-secondary" disabled>
+              Export JSON
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section id="kpi-strip" class="kpi-strip" aria-label="Validation summary">
+        <div class="kpi-card">
+          <span class="kpi-label">Total Unique</span>
+          <span id="kpi-total" class="kpi-value tabular">0</span>
+        </div>
+        <div class="kpi-card kpi-valid">
+          <span class="kpi-label">Valid</span>
+          <span id="kpi-valid" class="kpi-value tabular">0</span>
+        </div>
+        <div class="kpi-card kpi-invalid">
+          <span class="kpi-label">Invalid</span>
+          <span id="kpi-invalid" class="kpi-value tabular">0</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Companies (CIN)</span>
+          <span id="kpi-companies" class="kpi-value tabular">0</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">LLPs (LLPIN)</span>
+          <span id="kpi-llps" class="kpi-value tabular">0</span>
+        </div>
+      </section>
+
+      <div id="batch-notice" class="batch-notice" hidden></div>
+
+      <section class="card results-card" aria-label="Validation results">
+        <div class="results-toolbar">
+          <div class="filter-pills" role="group" aria-label="Filter results">
+            <button type="button" class="pill active" data-filter="all" aria-pressed="true">
+              All <span class="pill-count tabular" data-count="all">0</span>
+            </button>
+            <button type="button" class="pill" data-filter="valid" aria-pressed="false">
+              Valid <span class="pill-count tabular" data-count="valid">0</span>
+            </button>
+            <button type="button" class="pill" data-filter="invalid" aria-pressed="false">
+              Invalid <span class="pill-count tabular" data-count="invalid">0</span>
+            </button>
+            <button type="button" class="pill" data-filter="company" aria-pressed="false">
+              Companies <span class="pill-count tabular" data-count="company">0</span>
+            </button>
+            <button type="button" class="pill" data-filter="llp" aria-pressed="false">
+              LLPs <span class="pill-count tabular" data-count="llp">0</span>
+            </button>
+          </div>
+          <div id="pagination-top" class="pagination-info tabular" hidden></div>
+        </div>
+
+        <div id="results-body" class="results-body" aria-live="polite">
+          <div class="empty-state">
+            <p class="empty-title">No identifiers pasted yet</p>
+            <p class="empty-desc">
+              Paste CINs or LLPINs above, or click <strong>Load sample batch</strong> to inspect
+              field-level decoding and error checks.
+            </p>
+          </div>
+        </div>
+
+        <div id="pagination-bar" class="pagination-bar" hidden>
+          <button type="button" id="btn-prev-page" class="btn btn-ghost btn-sm">Previous</button>
+          <span id="page-indicator" class="page-indicator tabular">Page 1 of 1</span>
+          <button type="button" id="btn-next-page" class="btn btn-ghost btn-sm">Next</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="container footer">
+      <p class="disclaimer">
+        <strong>Compliance Notice:</strong> This tool performs client-side structural and format
+        checks against standard MCA CIN/LLPIN rules. It does not query live MCA V3 master data,
+        verify company/LLP active or strike-off status, or replace statutory filings.
+      </p>
+    </footer>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
