@@ -63,28 +63,6 @@ function el                                       (
   return node;
 }
 
-function initScrollReveals()       {
-  const nodes = Array.from(document.querySelectorAll             (".reveal"));
-  if (!("IntersectionObserver" in window)) {
-    nodes.forEach((n) => n.classList.add("is-visible"));
-    return;
-  }
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) {
-          entry.target.classList.add("is-visible");
-          observer.unobserve(entry.target);
-        }
-      }
-    },
-    { threshold: 0.05 },
-  );
-  for (const node of nodes) {
-    observer.observe(node);
-  }
-}
-
 function getBadPositions(item                  )              {
   const bad = new Set        ();
   if (item.valid || !item.normalized) return bad;
@@ -416,7 +394,22 @@ function buildRowNode(item                  )                 {
     rightCol.append(el("span", "status-badge status-valid", "Valid"));
   }
 
-  rightCol.append(el("span", "chevron", "▾"));
+  const chevron = el("span", "chevron");
+  chevron.setAttribute("aria-hidden", "true");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("viewBox", "0 0 12 12");
+  svg.setAttribute("fill", "none");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M2.5 4.5L6 8L9.5 4.5");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.5");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.append(path);
+  chevron.append(svg);
+  rightCol.append(chevron);
   summaryBtn.append(lineCol, mainCol, rightCol);
 
   const detailWrap = el("div", isExpanded ? "row-detail-wrap is-open" : "row-detail-wrap");
@@ -657,6 +650,5 @@ btnLastPage.addEventListener("click", () => {
   }
 });
 
-initScrollReveals();
 updateSummaryUi(currentBatch, false);
 renderResults();

@@ -48,6 +48,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+::selection {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }
@@ -57,20 +62,6 @@ body {
   max-width: 1080px;
   margin: 0 auto;
   padding: 0 16px;
-}
-
-/* Scroll reveal (GPU-composited transform + opacity) */
-.reveal {
-  opacity: 0;
-  transform: translateY(10px);
-  transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: opacity, transform;
-}
-
-.reveal.is-visible {
-  opacity: 1;
-  transform: translateY(0);
 }
 
 /* Topbar */
@@ -217,6 +208,7 @@ body {
   font-size: 13.5px;
   line-height: 1.55;
   resize: vertical;
+  caret-color: var(--accent);
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
@@ -608,7 +600,9 @@ body {
 }
 
 .chevron {
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--ink-faint);
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -780,13 +774,6 @@ body {
 
 /* Respect prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {
-  .reveal {
-    opacity: 1;
-    transform: none;
-    transition: none;
-    will-change: auto;
-  }
-
   .btn,
   .pill,
   .kpi-card,
